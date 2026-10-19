@@ -28,7 +28,7 @@ The script runs tests, validates the policy, checks version and integration anch
 
 ## Optional SELinux + MShield test configuration
 
-Use this only for an isolated VM test. It does not change the checked-in MuliOS profile configs. Start from a dedicated, clean kernel source checkout and a copy of the MuliOS base config:
+Use this only for an isolated VM test. It does not change the checked-in MuliOS profile configs. Start from a dedicated kernel source checkout and a copy of the MuliOS base config:
 
 ```bash
 KERNEL_SRC=/path/to/linux-7.2.3
@@ -36,16 +36,21 @@ BASE_CONFIG=/path/to/MuliOS-kernel/config.x86_64
 TEST_CONFIG=/tmp/mshield-selinux.config
 
 cp "$BASE_CONFIG" "$TEST_CONFIG"
-"$KERNEL_SRC/scripts/config" --file "$TEST_CONFIG" \\
-  -e SECURITY_SELINUX \\
-  -e DEFAULT_SECURITY_SELINUX \\
-  -d DEFAULT_SECURITY_DAC \\
+"$KERNEL_SRC/scripts/config" --file "$TEST_CONFIG" \
+  -e SECURITY_SELINUX \
+  -e DEFAULT_SECURITY_SELINUX \
+  -d DEFAULT_SECURITY_DAC \
   --set-str LSM 'landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,ipe,bpf'
-make -C "$KERNEL_SRC" O=/tmp/mshield-selinux-build ARCH=x86 \\
-  KCONFIG_CONFIG="$TEST_CONFIG" olddefconfig
 ```
 
-Inspect the test config before building. Then run the MShield build as a regular user (not root), setting `KERNEL_CONFIG="$TEST_CONFIG"` and a separate `BUILD_DIR`, for example `KERNEL_CONFIG="$TEST_CONFIG" BUILD_DIR=/tmp/mshield-selinux-build ./build.sh "$KERNEL_SRC" policies/default.conf`. The build's `olddefconfig` step normalizes the copied test config, and the integration helper inserts `mshield` into the existing LSM list. SELinux still needs a valid userspace policy and boot setup; merely selecting the LSM does not guarantee enforcing mode.
+Inspect the test config before building. Then run the MShield build as a regular user (not root), setting `KERNEL_CONFIG="$TEST_CONFIG"` and a separate `BUILD_DIR`, for example:
+
+```bash
+KERNEL_CONFIG="$TEST_CONFIG" BUILD_DIR=/tmp/mshield-selinux-build \
+  ./build.sh "$KERNEL_SRC" policies/default.conf
+```
+
+The build's `olddefconfig` step normalizes the copied test config, and the integration helper inserts `mshield` into the existing LSM list. SELinux still needs a valid userspace policy and boot setup; merely selecting the LSM does not guarantee enforcing mode.
 
 ## Outputs
 
