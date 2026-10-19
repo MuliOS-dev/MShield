@@ -2,7 +2,7 @@
 
 ## Target
 
-Initial target: MuliOS Linux `7.2.3.arch1`. The integration helper accepts Linux 7.2.x trees. Version detection alone does not prove API compatibility; the C code must compile and be tested against the exact patched source. The MuliOS kernel profile configs select SELinux as the major MAC LSM and list supporting LSMs explicitly. MShield adds ptrace restrictions; it does not replace SELinux policy.
+Initial target: MuliOS Linux `7.2.3.arch1`. The integration helper accepts Linux 7.2.x trees. Version detection alone does not prove API compatibility; the C code must compile and be tested against the exact patched source. The normal MuliOS kernel profiles currently keep DAC as the default major security mode; SELinux is compiled in but not selected by the default LSM list. MShield adds ptrace restrictions; it does not replace SELinux policy. Do not make SELinux the shipping default until MuliOS includes and loads a suitable SELinux userspace policy.
 
 ## Why there is no `.ko`
 
@@ -24,6 +24,28 @@ KERNEL_CONFIG=/path/to/MuliOS-kernel/config.x86_64 \
 ```
 
 The script runs tests, validates the policy, checks version and integration anchors, copies sources to `security/mshield/`, updates `security/Kconfig` and `security/Makefile`, configures `CONFIG_SECURITY_MSHIELD=y` and inserts `mshield` into the existing `CONFIG_LSM` list without dropping other entries, then builds the image and modules. It fails rather than inventing a fallback LSM list when `CONFIG_LSM` is absent, and rejects a list that selects SELinux when `CONFIG_SECURITY_SELINUX=y` is missing. Run `make olddefconfig` against the intended config before integration.
+
+
+## Optional SELinux + MShield test configuration
+
+Use this only for an isolated VM test. It does not change the checked-in MuliOS profile configs. Start from a dedicated, clean kernel source checkout and a copy of the MuliOS base config:
+
+```bash
+KERNEL_SRC=/path/to/linux-7.2.3
+BASE_CONFIG=/path/to/MuliOS-kernel/config.x86_64
+TEST_CONFIG=/tmp/mshield-selinux.config
+
+cp "$BASE_CONFIG" "$TEST_CONFIG"
+"$KERNEL_SRC/scripts/config" --file "$TEST_CONFIG" \\
+  -e SECURITY_SELINUX \\
+  -e DEFAULT_SECURITY_SELINUX \\
+  -d DEFAULT_SECURITY_DAC \\
+  --set-str LSM 'landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,ipe,bpf'
+make -C "$KERNEL_SRC" O=/tmp/mshield-selinux-build ARCH=x86 \\
+  KCONFIG_CONFIG="$TEST_CONFIG" olddefconfig
+```
+
+Inspect the resulting test config before building. Then run the MShield build as a regular user (not root), setting `KERNEL_CONFIG="$TEST_CONFIG"` and a separate `BUILD_DIR`. The integration helper will insert `mshield` into the existing LSM list. SELinux still needs a valid userspace policy and boot setup; merely selecting the LSM does not guarantee enforcing mode.
 
 ## Outputs
 
