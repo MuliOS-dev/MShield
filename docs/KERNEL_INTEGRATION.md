@@ -45,7 +45,7 @@ make -C "$KERNEL_SRC" O=/tmp/mshield-selinux-build ARCH=x86 \\
   KCONFIG_CONFIG="$TEST_CONFIG" olddefconfig
 ```
 
-Inspect the resulting test config before building. Then run the MShield build as a regular user (not root), setting `KERNEL_CONFIG="$TEST_CONFIG"` and a separate `BUILD_DIR`. The integration helper will insert `mshield` into the existing LSM list. SELinux still needs a valid userspace policy and boot setup; merely selecting the LSM does not guarantee enforcing mode.
+Inspect the test config before building. Then run the MShield build as a regular user (not root), setting `KERNEL_CONFIG="$TEST_CONFIG"` and a separate `BUILD_DIR`, for example `KERNEL_CONFIG="$TEST_CONFIG" BUILD_DIR=/tmp/mshield-selinux-build ./build.sh "$KERNEL_SRC" policies/default.conf`. The build's `olddefconfig` step normalizes the copied test config, and the integration helper inserts `mshield` into the existing LSM list. SELinux still needs a valid userspace policy and boot setup; merely selecting the LSM does not guarantee enforcing mode.
 
 ## Outputs
 
