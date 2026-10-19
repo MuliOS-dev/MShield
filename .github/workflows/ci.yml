@@ -1,0 +1,24 @@
+name: MShield CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check shell syntax
+        run: bash -n build.sh
+      - name: Run unit and integration-helper tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Validate shipped policies
+        run: |
+          for policy in policies/*.conf; do
+            python3 tools/mshield_policy.py check "$policy"
+          done
