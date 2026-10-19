@@ -30,10 +30,10 @@ static int __init mshield_parse_ptrace_scope(char *value)
 	if (kstrtoint(value, 0, &scope) || scope < MSHIELD_SCOPE_OFF ||
 	    scope > MSHIELD_SCOPE_DENY_ALL) {
 		pr_err("MShield: invalid ptrace_scope; expected 0 to 3\n");
-		return 1;
+		return 0;
 	}
 	WRITE_ONCE(mshield_ptrace_scope, scope);
-	return 1;
+	return 0;
 }
 early_param("mshield.ptrace_scope", mshield_parse_ptrace_scope);
 
