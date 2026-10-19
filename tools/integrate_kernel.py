@@ -80,13 +80,18 @@ def configure(config_path: Path) -> None:
         lines.append(f"{name}={value}")
     set_symbol("CONFIG_SECURITY_MSHIELD", "y")
     lsm_line = next((line for line in lines if line.startswith("CONFIG_LSM=")), None)
-    if lsm_line:
-        match = re.fullmatch(r'CONFIG_LSM="(.*)"', lsm_line)
-        if not match:
-            raise IntegrationError(f"unexpected CONFIG_LSM syntax: {lsm_line}")
-        entries = [x.strip() for x in match.group(1).split(",") if x.strip()]
-    else:
-        entries = ["landlock", "lockdown", "yama", "bpf"]
+    if lsm_line is None:
+        raise IntegrationError(
+            "CONFIG_LSM is missing; run make olddefconfig with the intended kernel config first"
+        )
+    match = re.fullmatch(r'CONFIG_LSM="(.*)"', lsm_line)
+    if not match:
+        raise IntegrationError(f"unexpected CONFIG_LSM syntax: {lsm_line}")
+    entries = [x.strip() for x in match.group(1).split(",") if x.strip()]
+    if "selinux" in entries and "CONFIG_SECURITY_SELINUX=y" not in lines:
+        raise IntegrationError(
+            "CONFIG_LSM selects selinux, but CONFIG_SECURITY_SELINUX=y is not enabled"
+        )
     if "mshield" not in entries:
         entries.insert(entries.index("yama") + 1, "mshield") if "yama" in entries else entries.append("mshield")
     set_symbol("CONFIG_LSM", '"' + ",".join(entries) + '"')

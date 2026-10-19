@@ -35,6 +35,10 @@ KERNEL_SRC="${KERNEL_SRC:-${1:-}}"
 POLICY_FILE="${POLICY_FILE:-${2:-$DEFAULT_POLICY}}"
 BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/kernel-build}"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}"
+if [[ "${EUID}" -eq 0 ]]; then
+  echo "error: do not run a kernel build as root; use a regular build user" >&2
+  exit 2
+fi
 if [[ -z "$KERNEL_SRC" || ! -f "$KERNEL_SRC/Makefile" ]]; then
   echo "error: provide a Linux 7.2.x source directory as the first argument" >&2; usage >&2; exit 2
 fi

@@ -36,10 +36,33 @@ class IntegrationTests(unittest.TestCase):
     def test_configure_sets_lsm_and_symbol(self):
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / ".config"
-            config.write_text('CONFIG_SECURITY=y\n# CONFIG_SECURITY_MSHIELD is not set\nCONFIG_LSM="landlock,lockdown,yama,bpf"\n')
+            config.write_text(
+                'CONFIG_SECURITY=y\n'
+                'CONFIG_SECURITY_SELINUX=y\n'
+                '# CONFIG_SECURITY_MSHIELD is not set\n'
+                'CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,ipe,bpf"\n'
+            )
             configure(config); output = config.read_text()
             self.assertIn("CONFIG_SECURITY_MSHIELD=y", output)
-            self.assertIn('CONFIG_LSM="landlock,lockdown,yama,mshield,bpf"', output)
+            self.assertIn(
+                'CONFIG_LSM="landlock,lockdown,yama,mshield,loadpin,safesetid,integrity,selinux,ipe,bpf"',
+                output,
+            )
+            self.assertIn("CONFIG_SECURITY_SELINUX=y", output)
+
+    def test_configure_rejects_missing_lsm_list(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / ".config"
+            config.write_text("CONFIG_SECURITY=y\nCONFIG_SECURITY_SELINUX=y\n")
+            with self.assertRaisesRegex(IntegrationError, "CONFIG_LSM is missing"):
+                configure(config)
+
+    def test_configure_rejects_unenabled_selected_selinux(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / ".config"
+            config.write_text('CONFIG_SECURITY=y\nCONFIG_LSM="yama,selinux,bpf"\n')
+            with self.assertRaisesRegex(IntegrationError, "CONFIG_SECURITY_SELINUX=y"):
+                configure(config)
     def test_configure_requires_security(self):
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / ".config"; config.write_text("CONFIG_SECURITY=n\n")
