@@ -1,0 +1,24 @@
+name: MShield tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, "hardening/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Syntax checks
+        run: |
+          python3 -m compileall -q tools tests
+          bash -n build.sh
+      - name: Policy and integration tests
+        run: ./build.sh --test
