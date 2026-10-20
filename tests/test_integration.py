@@ -18,8 +18,8 @@ def make_kernel_tree(root):
         encoding="utf-8",
     )
     (root / "security/Makefile").write_text(
-        "obj-$(CONFIG_SECURITY_YAMA)\\t+= yama/\n"
-        "obj-$(CONFIG_INTEGRITY)\\t+= integrity/\n",
+        "obj-$(CONFIG_SECURITY_YAMA)\t+= yama/\n"
+        "obj-$(CONFIG_INTEGRITY)\t+= integrity/\n",
         encoding="utf-8",
     )
 
