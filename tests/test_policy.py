@@ -52,8 +52,13 @@ class PolicyParserTests(unittest.TestCase):
     def test_out_of_range_or_noninteger(self):
         for key in ("ptrace_scope", "ptrace_read_scope"):
             for value in ("-1", "4", "false", "1.5"):
+                text = (
+                    f"{key}={value}\n"
+                    if key == "ptrace_scope"
+                    else f"ptrace_scope=1\n{key}={value}\n"
+                )
                 with self.subTest(key=key, value=value), self.assertRaises(PolicyError):
-                    self.parse_text(f"ptrace_scope=1\n{key}={value}\n")
+                    self.parse_text(text)
 
     def test_malformed_line(self):
         with self.assertRaises(PolicyError):
