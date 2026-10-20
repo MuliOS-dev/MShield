@@ -22,7 +22,7 @@ def kernel_version(source: Path) -> tuple[int, int, int]:
     text = makefile.read_text(encoding="utf-8", errors="replace")
     values = []
     for key in ("VERSION", "PATCHLEVEL", "SUBLEVEL"):
-        match = re.search(rf"^{key}\\s*=\\s*(\\d+)\\s*$", text, re.MULTILINE)
+        match = re.search(rf"^{key}\s*=\s*(\d+)\s*$", text, re.MULTILINE)
         if not match:
             raise IntegrationError(f"could not read {key} from {makefile}")
         values.append(int(match.group(1)))
@@ -96,7 +96,7 @@ def install(
     ktext = add_after_anchor(
         ktext,
         'source "security/integrity/Kconfig"',
-        '\\nsource "security/mshield/Kconfig"',
+        '\nsource "security/mshield/Kconfig"',
         str(kconfig),
     )
 
@@ -104,20 +104,20 @@ def install(
     mshield_entry = "obj-$(CONFIG_SECURITY_MSHIELD)"
     if mshield_entry in mtext:
         if not re.search(
-            r"(?m)^obj-\\$\\(CONFIG_SECURITY_MSHIELD\\)\\s*\\+=\\s*mshield/\\s*$",
+            r"(?m)^obj-\$\(CONFIG_SECURITY_MSHIELD\)\s*\+=\s*mshield/\s*$",
             mtext,
         ):
             raise IntegrationError(f"unexpected existing MShield object entry in {makefile}")
     else:
         match = re.search(
-            r"(?m)^obj-\\$\\(CONFIG_SECURITY_YAMA\\)\\s*\\+=\\s*yama/\\s*$",
+            r"(?m)^obj-\$\(CONFIG_SECURITY_YAMA\)\s*\+=\s*yama/\s*$",
             mtext,
         )
         if not match:
             raise IntegrationError(f"cannot locate Yama object entry in {makefile}")
         mtext = (
             mtext[:match.end()]
-            + "\\nobj-$(CONFIG_SECURITY_MSHIELD)\\t+= mshield/"
+            + "\nobj-$(CONFIG_SECURITY_MSHIELD)\t+= mshield/"
             + mtext[match.end():]
         )
 
@@ -161,7 +161,7 @@ def configure(config_path: Path) -> None:
             "CONFIG_LSM is missing; run make olddefconfig with the intended kernel config first"
         )
     lsm_line = lines[lsm_matches[0]]
-    match = re.fullmatch(r'CONFIG_LSM="([^"\\n]*)"', lsm_line)
+    match = re.fullmatch(r'CONFIG_LSM="([^"\n]*)"', lsm_line)
     if not match:
         raise IntegrationError(f"unexpected CONFIG_LSM syntax: {lsm_line}")
 
@@ -189,7 +189,7 @@ def configure(config_path: Path) -> None:
 
     set_symbol("CONFIG_SECURITY_MSHIELD", "y")
     set_symbol("CONFIG_LSM", '"' + ",".join(entries) + '"')
-    atomic_write(config_path, "\\n".join(lines) + "\\n")
+    atomic_write(config_path, "\n".join(lines) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
