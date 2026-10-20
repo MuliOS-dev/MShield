@@ -37,7 +37,7 @@ static int __init mshield_parse_scope(char *value, int *scope,
 
         if (kstrtoint(value, 0, &parsed) || parsed < MSHIELD_SCOPE_OFF ||
             parsed > MSHIELD_SCOPE_DENY_ALL) {
-                pr_err("MShield: invalid %s; expected 0 to 3\\n", parameter);
+                pr_err("MShield: invalid %s; expected 0 to 3\n", parameter);
                 return 0;
         }
 
@@ -127,7 +127,7 @@ static bool mshield_scope_allows(struct task_struct *target, int scope)
 static int mshield_deny_ptrace(struct task_struct *target,
                                const char *operation, int scope)
 {
-        pr_warn_ratelimited("MShield: denied %s tracer=%d target=%d scope=%d\\n",
+        pr_warn_ratelimited("MShield: denied %s tracer=%d target=%d scope=%d\n",
                             operation, task_pid_nr(current),
                             task_pid_nr(target), scope);
         return -EPERM;
@@ -192,7 +192,7 @@ static int __init mshield_init(void)
 {
         security_add_hooks(mshield_hooks, ARRAY_SIZE(mshield_hooks),
                            &mshield_lsmid);
-        pr_info("MShield: initialized; ptrace_scope=%d read_scope=%d\\n",
+        pr_info("MShield: initialized; ptrace_scope=%d read_scope=%d\n",
                 READ_ONCE(mshield_ptrace_scope),
                 READ_ONCE(mshield_read_scope));
         return 0;
