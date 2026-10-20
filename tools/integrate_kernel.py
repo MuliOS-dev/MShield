@@ -50,7 +50,10 @@ def atomic_write(path: Path, content: str) -> None:
 
 
 def add_after_anchor(text: str, anchor: str, insertion: str, label: str) -> str:
-    if insertion.strip() in text:
+    inserted_line = insertion.strip()
+    if inserted_line in text:
+        if text.count(inserted_line) != 1:
+            raise IntegrationError(f"duplicate MShield Kconfig entry in {label}")
         return text
     count = text.count(anchor)
     if count != 1:
@@ -101,11 +104,15 @@ def install(
     )
 
     mtext = makefile.read_text(encoding="utf-8")
-    mshield_entry = "obj-$(CONFIG_SECURITY_MSHIELD)"
-    if mshield_entry in mtext:
-        if not re.search(
-            r"(?m)^obj-\$\(CONFIG_SECURITY_MSHIELD\)\s*\+=\s*mshield/\s*$",
-            mtext,
+    mshield_entries = re.findall(
+        r"(?m)^obj-\$\(CONFIG_SECURITY_MSHIELD\).*$", mtext
+    )
+    if len(mshield_entries) > 1:
+        raise IntegrationError(f"duplicate MShield object entries in {makefile}")
+    if mshield_entries:
+        if not re.fullmatch(
+            r"obj-\$\(CONFIG_SECURITY_MSHIELD\)\s*\+=\s*mshield/\s*",
+            mshield_entries[0],
         ):
             raise IntegrationError(f"unexpected existing MShield object entry in {makefile}")
     else:
