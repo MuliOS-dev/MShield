@@ -1,26 +1,34 @@
 # MShield policy reference
 
-## Format
+## Format and compatibility
 
-UTF-8 text. Blank lines and lines beginning with `#` are ignored. Each setting is written once as `name=value`. The only supported setting is `ptrace_scope=1`. Unknown settings, duplicate keys, missing settings, and invalid values are rejected.
+Policy files are UTF-8 text. Blank lines and lines beginning with `#` are ignored. Each setting is written once as `name=value`. Unknown settings, duplicate keys, missing `ptrace_scope`, and values outside `0..3` are rejected.
+
+- `ptrace_scope` is required and governs ptrace attach plus `PTRACE_TRACEME`.
+- `ptrace_read_scope` is optional and governs access checks that arrive at the LSM hook with `PTRACE_MODE_READ`. If omitted, it defaults to `0` for backward compatibility.
+
+Read-scope enforcement only applies to kernel interfaces that invoke the `PTRACE_MODE_READ` check. It is not a general procfs policy and does not replace DAC or other LSMs.
 
 ## Scope values
 
-| Value | Name | ptrace attach | `PTRACE_TRACEME` |
-| ---: | --- | --- | --- |
-| 0 | Off | No extra MShield restriction | No extra MShield restriction |
-| 1 | Descendants | Descendant or `CAP_SYS_PTRACE` in target user namespace | No extra restriction |
-| 2 | Capability only | Requires `CAP_SYS_PTRACE` in target user namespace | Requires parent capability check |
-| 3 | Deny all | Denied | Denied |
+The same values apply to both settings:
 
-Normal Linux ptrace checks and other LSMs still apply. Scope 0 does not mean ptrace is universally allowed.
+| Value | Name | Access decision added by MShield |
+| ---: | --- | --- |
+| 0 | Off | No additional restriction |
+| 1 | Descendants | Allow descendants of the calling process, or a caller with `CAP_SYS_PTRACE` in the target's user namespace |
+| 2 | Capability only | Require `CAP_SYS_PTRACE` in the target's user namespace |
+| 3 | Deny all | Deny the operation |
+
+For `ptrace_scope`, scope 1 allows `PTRACE_TRACEME` because the requested tracer is the caller's parent; scope 2 requires the parent capability check; scope 3 denies it. The normal Linux ptrace checks and other LSMs still apply. Scope 0 does not mean ptrace is universally allowed.
 
 ## Profiles
 
-- `policies/default.conf`: scope 1 for general desktop use.
-- `policies/restricted.conf`: scope 2 for capability-gated tracing.
-- `policies/locked-down.conf`: scope 3 for systems that do not need ptrace.
-- `policies/development.conf`: scope 0 for development and compatibility testing.
+- `policies/default.conf`: scope 1 attach policy; read restrictions remain off for desktop compatibility.
+- `policies/restricted.conf`: capability-gated attach and read access.
+- `policies/locked-down.conf`: denies attach and `PTRACE_TRACEME`, and denies MShield-governed read checks. This can break monitoring, procfs consumers and debugging tools.
+- `policies/development.conf`: no additional restriction.
+- `policies/hardened.conf`: descendant-or-capability restrictions for attach and read checks. May break process monitors and applications that inspect unrelated processes.
 
 ## Commands
 
@@ -28,7 +36,8 @@ Normal Linux ptrace checks and other LSMs still apply. Scope 0 does not mean ptr
 python3 tools/mshield_policy.py check policies/default.conf
 python3 tools/mshield_policy.py cmdline policies/locked-down.conf
 python3 tools/mshield_policy.py scope policies/restricted.conf
+python3 tools/mshield_policy.py read-scope policies/restricted.conf
 python3 tools/mshield_policy.py list
 ```
 
-The build compiles the selected scope as the default. A boot parameter can override it. Start with scope 1 and test workloads; scopes 2 and 3 may disrupt debuggers, crash handlers, profilers, and desktop tools. The build does not alter the bootloader.
+The build compiles the selected policy as the default. Boot-time parameters can override both values independently: `mshield.ptrace_scope=0..3` and `mshield.read_scope=0..3`. Start with the default profile, and test all target workloads in a VM before enabling stricter read scopes. The build does not alter the bootloader.
