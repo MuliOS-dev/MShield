@@ -1,6 +1,6 @@
 # MShield threat model
 
-**Status:** initial draft for the experimental ptrace-control implementation.
+**Status:** experimental ptrace-control LSM; not independently audited.
 
 ## Objective and assets
 
@@ -18,14 +18,20 @@ MShield aims to reduce unauthorized inspection or manipulation of one process by
 - The booted image is the reviewed image.
 - `mshield` appears in the active LSM list; compiling it alone is insufficient.
 - Linux DAC, capabilities, namespaces and other active LSMs continue to apply.
-- Bootloader access is controlled. Anyone able to change the kernel command line may override `mshield.ptrace_scope` or boot another kernel unless boot integrity is enforced.
+- Bootloader access is controlled. Anyone able to change the kernel command line may override `mshield.ptrace_scope`, `mshield.read_scope`, or boot another kernel unless boot integrity is enforced.
 
 ## Enforced policy
 
-- Scope 0: MShield adds no ptrace restriction.
-- Scope 1: ptrace attach is allowed for descendants of the tracer or a tracer with `CAP_SYS_PTRACE` in the target's user namespace. `PTRACE_TRACEME` gets no additional restriction.
-- Scope 2: ptrace attach and `PTRACE_TRACEME` require the relevant `CAP_SYS_PTRACE` check.
-- Scope 3: MShield denies ptrace attach and `PTRACE_TRACEME`.
+- `ptrace_scope=0`: MShield adds no ptrace attach or `PTRACE_TRACEME` restriction.
+- `ptrace_scope=1`: ptrace attach is allowed for descendants of the tracer or a tracer with `CAP_SYS_PTRACE` in the target's user namespace. `PTRACE_TRACEME` gets no additional restriction.
+- `ptrace_scope=2`: ptrace attach and `PTRACE_TRACEME` require the relevant `CAP_SYS_PTRACE` check.
+- `ptrace_scope=3`: MShield denies ptrace attach and `PTRACE_TRACEME`.
+- `ptrace_read_scope=0`: no additional restriction for accesses using `PTRACE_MODE_READ`.
+- `ptrace_read_scope=1`: such accesses are allowed for descendants of the caller or a caller with target-namespace `CAP_SYS_PTRACE`.
+- `ptrace_read_scope=2`: such accesses require target-namespace `CAP_SYS_PTRACE`.
+- `ptrace_read_scope=3`: MShield denies these read-mode checks.
+
+The read setting only covers interfaces that reach the `ptrace_access_check` LSM hook with `PTRACE_MODE_READ`. It is not a blanket restriction on every procfs file or every way a process may inspect another process.
 
 ## Out of scope
 
@@ -36,13 +42,14 @@ This version does not prevent kernel exploitation, malicious kernel modules, phy
 - A MShield allow result does not override a denial by normal Linux checks or another LSM.
 - LSM hooks are not a stable out-of-tree ABI; kernel upgrades require review and retesting.
 - MShield has no assigned upstream LSM ID and exposes no LSM context attributes.
-- This code has not been independently audited or validated by a full MuliOS build. Do not infer security assurance from the design alone.
+- Restrictive read scopes can disrupt monitoring, procfs consumers, profilers and debugging workflows.
+- The code has not been independently audited and should not be described as fully secure.
 
 ## Validation goals
 
 1. Build against the exact MuliOS kernel source and final configuration.
 2. Confirm `mshield` appears in `/sys/kernel/security/lsm`.
-3. Test allowed and denied ptrace cases in a VM for every scope.
+3. Test allowed and denied attach, traceme and read cases for every relevant scope.
 4. Test stacking with Yama and other active LSMs.
 5. Check logs, desktop workflows and recovery.
 6. Review namespace/capability behavior and concurrency assumptions.

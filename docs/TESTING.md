@@ -8,7 +8,7 @@ python3 tools/mshield_policy.py check policies/default.conf
 bash -n build.sh
 ```
 
-The test suite covers policy parsing and the source integration helper using a synthetic kernel tree. It does not prove the C implementation compiles or enforces policy correctly.
+The test suite covers policy parsing, backward-compatible read-scope defaults, configuration validation, and source integration against a synthetic kernel tree. It does not prove that the C implementation compiles or enforces policy correctly.
 
 ## Full build
 
@@ -16,20 +16,24 @@ Use a dedicated Linux 7.2.x source tree with the same patchset and configuration
 
 ## Runtime test matrix
 
-Test in a disposable VM. Exact results can depend on Yama, capabilities, namespaces and standard ptrace checks.
+Test in a disposable VM. Results depend on Yama, capabilities, namespaces, standard ptrace checks and which interfaces call the relevant ptrace access mode.
 
-| Scope | Test | Expected MShield decision |
-| ---: | --- | --- |
-| 0 | Otherwise-permitted unrelated attach | No additional MShield denial |
-| 1 | Process attaches to its child | Allow |
-| 1 | Unprivileged process attaches to unrelated process | Deny |
-| 1 | Tracer with `CAP_SYS_PTRACE` attaches across ancestry | Allow by MShield |
-| 2 | Unprivileged attach, even to child | Deny |
-| 2 | Tracer with target-namespace `CAP_SYS_PTRACE` | Allow by MShield |
-| 3 | Any ptrace attach | Deny |
-| 3 | Child calls `PTRACE_TRACEME` | Deny |
+| Setting | Test | Expected MShield decision |
+| --- | --- | --- |
+| `ptrace_scope=0` | Otherwise-permitted unrelated attach | No additional MShield denial |
+| `ptrace_scope=1` | Process attaches to its child | Allow |
+| `ptrace_scope=1` | Unprivileged process attaches to unrelated process | Deny |
+| `ptrace_scope=1` | Tracer with target-namespace `CAP_SYS_PTRACE` attaches across ancestry | Allow by MShield |
+| `ptrace_scope=2` | Unprivileged attach, even to child | Deny |
+| `ptrace_scope=2` | Tracer with target-namespace `CAP_SYS_PTRACE` | Allow by MShield |
+| `ptrace_scope=3` | Any ptrace attach or `PTRACE_TRACEME` | Deny |
+| `ptrace_read_scope=0` | Otherwise-permitted `PTRACE_MODE_READ` | No additional MShield denial |
+| `ptrace_read_scope=1` | Unprivileged read check against unrelated process | Deny |
+| `ptrace_read_scope=1` | Read check against descendant | Allow |
+| `ptrace_read_scope=2` | Read check without target-namespace `CAP_SYS_PTRACE` | Deny |
+| `ptrace_read_scope=3` | Any `PTRACE_MODE_READ` check | Deny |
 
-A MShield allow decision does not guarantee success; DAC or another LSM may still deny it.
+A MShield allow decision does not guarantee success; DAC or another LSM may still deny it. A MShield read-scope setting only governs calls reaching this LSM hook with `PTRACE_MODE_READ`; it does not replace the full access-control system.
 
 ## Verify activation
 
@@ -39,4 +43,4 @@ journalctl -k -b | grep -i MShield
 tools/mshieldctl status
 ```
 
-Confirm `mshield` appears in the active list and the log shows the effective scope. Test debuggers, profilers, crash handlers, browser isolation, development tools and recovery by booting a known-good kernel. A clean build is not a security audit.
+Confirm `mshield` appears in the active list and the log shows both effective scopes. Test debuggers, profilers, crash handlers, browser isolation, development tools and process monitoring. Keep a known-good kernel until the new kernel is validated. A clean build is not a security audit.

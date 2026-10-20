@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Integrate MShield into a Linux 7.2.x tree and configure its LSM entry."""
 from __future__ import annotations
+
 import argparse
+import os
 from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
+
 
 class IntegrationError(RuntimeError):
     pass
+
 
 def kernel_version(source: Path) -> tuple[int, int, int]:
     makefile = source / "Makefile"
@@ -23,79 +28,176 @@ def kernel_version(source: Path) -> tuple[int, int, int]:
         values.append(int(match.group(1)))
     return tuple(values)  # type: ignore[return-value]
 
+
+def atomic_write(path: Path, content: str) -> None:
+    """Replace a text file atomically while preserving its existing mode."""
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=path.parent,
+            prefix=f".{path.name}.", delete=False
+        ) as tmp:
+            tmp.write(content)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            tmp_path = Path(tmp.name)
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink()
+
+
 def add_after_anchor(text: str, anchor: str, insertion: str, label: str) -> str:
-    if insertion.strip() in text:
+    inserted_line = insertion.strip()
+    if inserted_line in text:
+        if text.count(inserted_line) != 1:
+            raise IntegrationError(f"duplicate MShield Kconfig entry in {label}")
         return text
-    if anchor not in text:
-        raise IntegrationError(f"expected integration anchor missing in {label}: {anchor!r}")
+    count = text.count(anchor)
+    if count != 1:
+        raise IntegrationError(
+            f"expected exactly one integration anchor in {label}; found {count}: {anchor!r}"
+        )
     return text.replace(anchor, anchor + insertion, 1)
 
-def install(kernel_src: Path, repo_root: Path, scope: int) -> tuple[int, int, int]:
+
+def install(
+    kernel_src: Path, repo_root: Path, scope: int, read_scope: int = 0
+) -> tuple[int, int, int]:
     kernel_src, repo_root = kernel_src.resolve(), repo_root.resolve()
     version = kernel_version(kernel_src)
     if version[:2] != (7, 2):
-        raise IntegrationError(f"unsupported kernel {version}; this integration targets Linux 7.2.x")
-    if scope not in range(4):
-        raise IntegrationError("ptrace scope must be 0, 1, 2, or 3")
-    kconfig, makefile = kernel_src / "security/Kconfig", kernel_src / "security/Makefile"
-    if not kconfig.is_file() or not makefile.is_file():
-        raise IntegrationError("missing security/Kconfig or security/Makefile")
+        raise IntegrationError(
+            f"unsupported kernel {version}; this integration targets Linux 7.2.x"
+        )
+    if scope not in range(4) or read_scope not in range(4):
+        raise IntegrationError("ptrace and read scopes must be 0, 1, 2, or 3")
+
+    kconfig = kernel_src / "security/Kconfig"
+    makefile = kernel_src / "security/Makefile"
+    source_dir = repo_root / "kernel/mshield"
+    required_files = ("Kconfig", "Makefile", "mshield_lsm.c")
+    for path in (kconfig, makefile, source_dir / "mshield_policy.h.in", *(
+        source_dir / name for name in required_files
+    )):
+        if not path.is_file():
+            raise IntegrationError(f"required integration file is missing: {path}")
+
+    template = (source_dir / "mshield_policy.h.in").read_text(encoding="utf-8")
+    if template.count("@MSHIELD_DEFAULT_PTRACE_SCOPE@") != 1:
+        raise IntegrationError("ptrace scope template token must occur exactly once")
+    if template.count("@MSHIELD_DEFAULT_READ_SCOPE@") != 1:
+        raise IntegrationError("read scope template token must occur exactly once")
+    generated = template.replace("@MSHIELD_DEFAULT_PTRACE_SCOPE@", str(scope))
+    generated = generated.replace("@MSHIELD_DEFAULT_READ_SCOPE@", str(read_scope))
+    if "@" in generated:
+        raise IntegrationError("unexpanded token remains in generated policy header")
+
     ktext = kconfig.read_text(encoding="utf-8")
-    ktext = add_after_anchor(ktext, 'source "security/integrity/Kconfig"',
-                             '\nsource "security/mshield/Kconfig"', str(kconfig))
+    ktext = add_after_anchor(
+        ktext,
+        'source "security/integrity/Kconfig"',
+        '\nsource "security/mshield/Kconfig"',
+        str(kconfig),
+    )
+
     mtext = makefile.read_text(encoding="utf-8")
-    # Whitespace differs between kernel versions/downstream patchsets; match Yama's object line.
-    if "obj-$(CONFIG_SECURITY_MSHIELD)" not in mtext:
-        match = re.search(r"^obj-\$\(CONFIG_SECURITY_YAMA\)\s*\+=\s*yama/\s*$",
-                          mtext, re.MULTILINE)
+    mshield_entries = re.findall(
+        r"(?m)^obj-\$\(CONFIG_SECURITY_MSHIELD\).*$", mtext
+    )
+    if len(mshield_entries) > 1:
+        raise IntegrationError(f"duplicate MShield object entries in {makefile}")
+    if mshield_entries:
+        if not re.fullmatch(
+            r"obj-\$\(CONFIG_SECURITY_MSHIELD\)\s*\+=\s*mshield/\s*",
+            mshield_entries[0],
+        ):
+            raise IntegrationError(f"unexpected existing MShield object entry in {makefile}")
+    else:
+        match = re.search(
+            r"(?m)^obj-\$\(CONFIG_SECURITY_YAMA\)\s*\+=\s*yama/\s*$",
+            mtext,
+        )
         if not match:
             raise IntegrationError(f"cannot locate Yama object entry in {makefile}")
-        mtext = mtext[:match.end()] + "\nobj-$(CONFIG_SECURITY_MSHIELD)\t+= mshield/" + mtext[match.end():]
+        mtext = (
+            mtext[:match.end()]
+            + "\nobj-$(CONFIG_SECURITY_MSHIELD)\t+= mshield/"
+            + mtext[match.end():]
+        )
+
     target = kernel_src / "security/mshield"
     target.mkdir(parents=True, exist_ok=True)
-    source_dir = repo_root / "kernel/mshield"
-    for name in ("Kconfig", "Makefile", "mshield_lsm.c"):
-        shutil.copy2(source_dir / name, target / name)
-    template = (source_dir / "mshield_policy.h.in").read_text(encoding="utf-8")
-    generated = template.replace("@MSHIELD_DEFAULT_PTRACE_SCOPE@", str(scope))
-    if "@MSHIELD_DEFAULT_PTRACE_SCOPE@" in generated:
-        raise IntegrationError("failed to generate policy header")
-    (target / "mshield_policy.h").write_text(generated, encoding="utf-8")
-    kconfig.write_text(ktext, encoding="utf-8")
-    makefile.write_text(mtext, encoding="utf-8")
+    for name in required_files:
+        atomic_write(target / name, (source_dir / name).read_text(encoding="utf-8"))
+    atomic_write(target / "mshield_policy.h", generated)
+    atomic_write(kconfig, ktext)
+    atomic_write(makefile, mtext)
     return version
+
+
+def config_matches(lines: list[str], name: str) -> list[int]:
+    pattern = re.compile(rf"^(?:{re.escape(name)}=.*|# {re.escape(name)} is not set)$")
+    return [index for index, line in enumerate(lines) if pattern.match(line)]
+
 
 def configure(config_path: Path) -> None:
     if not config_path.is_file():
         raise IntegrationError(f"kernel config not found: {config_path}")
     lines = config_path.read_text(encoding="utf-8").splitlines()
-    if "CONFIG_SECURITY=y" not in lines:
+
+    # These symbols must be unique in a canonical Kconfig .config.
+    for name in (
+        "CONFIG_SECURITY",
+        "CONFIG_SECURITY_SELINUX",
+        "CONFIG_SECURITY_MSHIELD",
+        "CONFIG_LSM",
+    ):
+        if len(config_matches(lines, name)) > 1:
+            raise IntegrationError(f"duplicate {name} entries in {config_path}")
+
+    security = config_matches(lines, "CONFIG_SECURITY")
+    if not security or lines[security[0]] != "CONFIG_SECURITY=y":
         raise IntegrationError("MShield requires CONFIG_SECURITY=y")
-    def set_symbol(name: str, value: str) -> None:
-        pattern = re.compile(rf"^(?:{re.escape(name)}=.*|# {re.escape(name)} is not set)$")
-        for i, line in enumerate(lines):
-            if pattern.match(line):
-                lines[i] = f"{name}={value}"
-                return
-        lines.append(f"{name}={value}")
-    set_symbol("CONFIG_SECURITY_MSHIELD", "y")
-    lsm_line = next((line for line in lines if line.startswith("CONFIG_LSM=")), None)
-    if lsm_line is None:
+
+    lsm_matches = config_matches(lines, "CONFIG_LSM")
+    if not lsm_matches:
         raise IntegrationError(
             "CONFIG_LSM is missing; run make olddefconfig with the intended kernel config first"
         )
-    match = re.fullmatch(r'CONFIG_LSM="(.*)"', lsm_line)
+    lsm_line = lines[lsm_matches[0]]
+    match = re.fullmatch(r'CONFIG_LSM="([^"\n]*)"', lsm_line)
     if not match:
         raise IntegrationError(f"unexpected CONFIG_LSM syntax: {lsm_line}")
-    entries = [x.strip() for x in match.group(1).split(",") if x.strip()]
-    if "selinux" in entries and "CONFIG_SECURITY_SELINUX=y" not in lines:
-        raise IntegrationError(
-            "CONFIG_LSM selects selinux, but CONFIG_SECURITY_SELINUX=y is not enabled"
-        )
+
+    entries = [entry.strip() for entry in match.group(1).split(",") if entry.strip()]
+    if len(entries) != len(set(entries)):
+        raise IntegrationError("CONFIG_LSM contains duplicate entries")
+    if "selinux" in entries:
+        selinux = config_matches(lines, "CONFIG_SECURITY_SELINUX")
+        if not selinux or lines[selinux[0]] != "CONFIG_SECURITY_SELINUX=y":
+            raise IntegrationError(
+                "CONFIG_LSM selects selinux, but CONFIG_SECURITY_SELINUX=y is not enabled"
+            )
     if "mshield" not in entries:
-        entries.insert(entries.index("yama") + 1, "mshield") if "yama" in entries else entries.append("mshield")
+        if "yama" in entries:
+            entries.insert(entries.index("yama") + 1, "mshield")
+        else:
+            entries.append("mshield")
+
+    def set_symbol(name: str, value: str) -> None:
+        matches = config_matches(lines, name)
+        if matches:
+            lines[matches[0]] = f"{name}={value}"
+        else:
+            lines.append(f"{name}={value}")
+
+    set_symbol("CONFIG_SECURITY_MSHIELD", "y")
     set_symbol("CONFIG_LSM", '"' + ",".join(entries) + '"')
-    config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    atomic_write(config_path, "\n".join(lines) + "\n")
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -104,20 +206,27 @@ def main(argv: list[str] | None = None) -> int:
     ip.add_argument("--kernel-src", type=Path, required=True)
     ip.add_argument("--repo-root", type=Path, required=True)
     ip.add_argument("--scope", type=int, required=True)
+    ip.add_argument("--read-scope", type=int, default=0)
     cp = sub.add_parser("configure")
     cp.add_argument("--config", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "install":
-            version = install(args.kernel_src, args.repo_root, args.scope)
-            print(f"MShield integrated into Linux {'.'.join(map(str, version))}; default scope={args.scope}")
+            version = install(
+                args.kernel_src, args.repo_root, args.scope, args.read_scope
+            )
+            print(
+                f"MShield integrated into Linux {'.'.join(map(str, version))}; "
+                f"ptrace scope={args.scope}, read scope={args.read_scope}"
+            )
         else:
             configure(args.config)
             print(f"Enabled MShield in {args.config}")
-    except (IntegrationError, OSError) as exc:
+    except (IntegrationError, OSError, UnicodeError) as exc:
         print(f"integrate_kernel.py: error: {exc}", file=sys.stderr)
         return 2
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

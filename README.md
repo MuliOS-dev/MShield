@@ -1,32 +1,28 @@
 # MShield
 
-MShield is an experimental Linux Security Module for MuliOS. The first version adds kernel-enforced controls for process tracing (ptrace). It is intentionally narrow; future policy areas should be added only with a clear threat model and tests.
+MShield is an experimental Linux Security Module for MuliOS. It adds kernel-enforced controls for ptrace attach, `PTRACE_TRACEME`, and optionally the process-data access checks that use `PTRACE_MODE_READ`.
 
-> **Experimental / not production-ready.** This initial implementation has not yet been compiled against the complete MuliOS kernel source or validated on hardware. Test in a disposable VM and keep a known-good kernel.
+> **Experimental / not production-ready.** The code and integration are not independently audited. Compile and run the exact target kernel in a disposable VM, test each scope, and keep a known-good kernel.
 
-## Important integration detail
+## Integration model
 
 Traditional Linux Security Modules are built into the kernel; they are not ordinary loadable `.ko` files. `build.sh` integrates MShield into a Linux 7.2.x source tree and builds a kernel image plus configured modules. It does not produce `mshield.ko`.
 
-## Initial scope
+The policy is compiled into the kernel as two defaults: `ptrace_scope` and `ptrace_read_scope`. The first controls ptrace attach and `PTRACE_TRACEME`; the second controls LSM access checks with `PTRACE_MODE_READ`. Existing policy files that omit `ptrace_read_scope` remain valid and default it to `0`.
 
-- LSM hooks for `ptrace_access_check` and `ptrace_traceme`.
-- Build-time default policy selected by `POLICY_FILE`.
-- Boot-time override: `mshield.ptrace_scope=0|1|2|3`.
-- Policy validation, status utility, tests and integration documentation.
-
-MShield is not a SELinux replacement. This version does not provide file labels, general file access policy, syscall filtering, network policy, or verified file integrity.
+MShield is not a SELinux replacement. It does not provide file labels, general file access policy, syscall filtering, network policy, or verified file integrity.
 
 ## Policy profiles
 
-| File | Scope | Effect |
-| --- | ---: | --- |
-| `policies/default.conf` | 1 | Allow tracing descendants or a tracer with `CAP_SYS_PTRACE` in the target user namespace |
-| `policies/restricted.conf` | 2 | Require `CAP_SYS_PTRACE` for ptrace attach and `PTRACE_TRACEME` |
-| `policies/locked-down.conf` | 3 | Deny ptrace attach and `PTRACE_TRACEME` |
-| `policies/development.conf` | 0 | No additional MShield ptrace restriction |
+| File | Attach scope | Read scope | Effect |
+| --- | ---: | ---: | --- |
+| `policies/default.conf` | 1 | 0 | Restrict attach to descendants or a caller with target-namespace `CAP_SYS_PTRACE`; preserve existing read behavior |
+| `policies/restricted.conf` | 2 | 2 | Require target-namespace `CAP_SYS_PTRACE` for attach and `PTRACE_MODE_READ` checks |
+| `policies/locked-down.conf` | 3 | 3 | Deny attach, `PTRACE_TRACEME`, and MShield-governed read checks |
+| `policies/development.conf` | 0 | 0 | No additional MShield restriction |
+| `policies/hardened.conf` | 1 | 1 | Apply descendant-or-capability restrictions to attach and read checks |
 
-Scopes 2 and 3 may break debuggers, profilers, crash handlers, monitoring tools, and some desktop applications.
+Read scopes 1–3 can break process monitors, tools that inspect unrelated processes, procfs consumers, profilers and debugging workflows. Standard Linux access checks and other LSMs still apply.
 
 ## Requirements
 
@@ -49,15 +45,13 @@ Run tests only with `./build.sh --test`. Validate a policy with `python3 tools/m
 
 ## Runtime verification
 
-The generated config includes `mshield` in `CONFIG_LSM`. If your bootloader supplies an explicit `lsm=` parameter, preserve existing entries and add `mshield`. After boot:
-
 ```bash
 cat /sys/kernel/security/lsm
 tools/mshieldctl status
 journalctl -k -b | grep -i MShield
 ```
 
-The active LSM list must contain `mshield`; otherwise do not assume the policy is enforced. To override the compiled default for one boot, add `mshield.ptrace_scope=0`, `=1`, `=2`, or `=3` to the kernel command line.
+The active LSM list must contain `mshield`; compiling it alone is insufficient. If the bootloader supplies an explicit `lsm=` parameter, preserve existing entries and add `mshield`. Override compiled defaults for a single boot with `mshield.ptrace_scope=0..3` and/or `mshield.read_scope=0..3`.
 
 ## Documentation
 
