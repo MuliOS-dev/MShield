@@ -48,6 +48,7 @@ KERNEL_SRC="$(cd -- "$KERNEL_SRC" && pwd)"
 POLICY_FILE="$(cd -- "$(dirname -- "$POLICY_FILE")" && pwd)/$(basename -- "$POLICY_FILE")"
 BUILD_DIR="$(mkdir -p -- "$BUILD_DIR" && cd -- "$BUILD_DIR" && pwd)"
 SCOPE="$(python3 "$ROOT_DIR/tools/mshield_policy.py" scope "$POLICY_FILE")"
+READ_SCOPE="$(python3 "$ROOT_DIR/tools/mshield_policy.py" read-scope "$POLICY_FILE")"
 
 echo "== MShield preflight =="
 python3 -m unittest discover -s "$ROOT_DIR/tests" -v
@@ -55,9 +56,10 @@ python3 "$ROOT_DIR/tools/mshield_policy.py" check "$POLICY_FILE"
 echo "Kernel source: $KERNEL_SRC"
 echo "Build directory: $BUILD_DIR"
 echo "Policy scope: $SCOPE"
+echo "Read scope: $READ_SCOPE"
 
 echo "== Integrating MShield =="
-python3 "$ROOT_DIR/tools/integrate_kernel.py" install --kernel-src "$KERNEL_SRC" --repo-root "$ROOT_DIR" --scope "$SCOPE"
+python3 "$ROOT_DIR/tools/integrate_kernel.py" install --kernel-src "$KERNEL_SRC" --repo-root "$ROOT_DIR" --scope "$SCOPE" --read-scope "$READ_SCOPE"
 
 if [[ -n "${KERNEL_CONFIG:-}" ]]; then
   [[ -f "$KERNEL_CONFIG" ]] || { echo "error: KERNEL_CONFIG not found: $KERNEL_CONFIG" >&2; exit 2; }
