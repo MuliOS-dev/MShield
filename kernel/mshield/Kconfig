@@ -4,9 +4,11 @@ config SECURITY_MSHIELD
 	depends on SECURITY
 	default n
 	help
-	  MShield is an experimental MuliOS Linux Security Module. The initial
-	  implementation adds policy controls for ptrace attach and PTRACE_TRACEME.
+	  MShield is an experimental MuliOS Linux Security Module. It adds
+	  kernel-enforced policy for ptrace attach and PTRACE_TRACEME, plus an
+	  optional policy for ptrace read-mode access checks.
 	  It is built into the kernel and selected through CONFIG_LSM.
 
-	  Test the resulting kernel in a virtual machine before use on systems
-	  containing important data. If unsure, say N.
+	  Restrictive read scopes may break process monitors and procfs consumers.
+	  Test in a disposable virtual machine before using systems with important
+	  data. If unsure, say N.
