@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """MShield policy helper and runtime activation diagnostic."""
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
 import re
 import sys
+
 from mshield_policy import PolicyError, SCOPE_NAMES, parse_policy
+
 
 def status() -> int:
     lsm_path = Path("/sys/kernel/security/lsm")
@@ -13,42 +16,70 @@ def status() -> int:
         print("MShield status: unknown (securityfs LSM list unavailable)")
         print("Mount securityfs or inspect the booted kernel configuration and log.")
         return 1
-    active = [x.strip() for x in lsm_path.read_text(encoding="utf-8").strip().split(",")]
+
+    active = [
+        entry.strip()
+        for entry in lsm_path.read_text(encoding="utf-8").strip().split(",")
+        if entry.strip()
+    ]
     enabled = "mshield" in active
     print("MShield LSM: " + ("active" if enabled else "NOT active"))
     print("Active LSMs: " + ", ".join(active))
-    cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
-    match = re.search(r"(?:^|\s)mshield\.ptrace_scope=(\d+)(?:\s|$)", cmdline)
-    if match and int(match.group(1)) in SCOPE_NAMES:
-        scope = int(match.group(1))
-        print(f"Boot override: ptrace_scope={scope} ({SCOPE_NAMES[scope]})")
-    else:
-        print("Boot override: none detected (compiled default appears in kernel log)")
+
+    try:
+        cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"Boot command line: unavailable ({exc})")
+        return 1
+
+    for parameter, label in (
+        ("mshield.ptrace_scope", "ptrace_scope"),
+        ("mshield.read_scope", "ptrace_read_scope"),
+    ):
+        match = re.search(rf"(?:^|\\s){re.escape(parameter)}=(\\d+)(?:\\s|$)", cmdline)
+        if match and int(match.group(1)) in SCOPE_NAMES:
+            scope = int(match.group(1))
+            print(f"Boot override: {label}={scope} ({SCOPE_NAMES[scope]})")
+        else:
+            print(f"Boot override: {label}=none (compiled default appears in kernel log)")
+
     print("Kernel log: journalctl -k -b | grep -i MShield")
     return 0 if enabled else 1
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status")
     p = sub.add_parser("policy")
-    p.add_argument("action", choices=("check", "cmdline", "scope"))
+    p.add_argument("action", choices=("check", "cmdline", "scope", "read-scope"))
     p.add_argument("file", type=Path)
     args = parser.parse_args(argv)
+
     if args.command == "status":
         return status()
+
     try:
-        scope = parse_policy(args.file)["ptrace_scope"]
+        policy = parse_policy(args.file)
     except PolicyError as exc:
         print(f"mshieldctl: error: {exc}", file=sys.stderr)
         return 2
+
+    scope = policy["ptrace_scope"]
+    read_scope = policy["ptrace_read_scope"]
     if args.action == "check":
-        print(f"OK: {args.file}: ptrace_scope={scope} ({SCOPE_NAMES[scope]})")
+        print(
+            f"OK: {args.file}: ptrace_scope={scope} ({SCOPE_NAMES[scope]}), "
+            f"ptrace_read_scope={read_scope} ({SCOPE_NAMES[read_scope]})"
+        )
     elif args.action == "cmdline":
-        print(f"mshield.ptrace_scope={scope}")
+        print(f"mshield.ptrace_scope={scope} mshield.read_scope={read_scope}")
+    elif args.action == "read-scope":
+        print(read_scope)
     else:
         print(scope)
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
