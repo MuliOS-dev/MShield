@@ -36,7 +36,7 @@ def status() -> int:
         ("mshield.ptrace_scope", "ptrace_scope"),
         ("mshield.read_scope", "ptrace_read_scope"),
     ):
-        match = re.search(rf"(?:^|\\s){re.escape(parameter)}=(\\d+)(?:\\s|$)", cmdline)
+        match = re.search(rf"(?:^|\s){re.escape(parameter)}=(\d+)(?:\s|$)", cmdline)
         if match and int(match.group(1)) in SCOPE_NAMES:
             scope = int(match.group(1))
             print(f"Boot override: {label}={scope} ({SCOPE_NAMES[scope]})")
