@@ -1,4 +1,3 @@
-<img width="100" height="100" alt="MShield" src="https://github.com/user-attachments/assets/0bcca9c4-944e-4e9b-bf66-22078ff296c4" />
 
 
 MShield is an experimental Linux Security Module for MuliOS. It adds kernel-enforced controls for ptrace attach, `PTRACE_TRACEME`, and optionally the process-data access checks that use `PTRACE_MODE_READ`.
