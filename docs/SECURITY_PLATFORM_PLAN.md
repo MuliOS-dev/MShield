@@ -1,6 +1,6 @@
 # MShield security platform: implementation plan
 
-**Status: design baseline; implementation incomplete.** This document is not a claim that MShield currently provides the controls listed here.
+**Status: partial implementation; not production-ready.** MShield currently provides ptrace controls and an optional on-demand ClamAV front end. This document is not a claim that MShield provides the remaining controls listed here.
 
 ## Objective
 
@@ -47,7 +47,7 @@ Evaluate and integrate Landlock for supported per-application filesystem restric
 Support Secure Boot and a documented signed-kernel/module trust chain. Evaluate IMA measurement/appraisal and EVM, including key provisioning and rotation. Consider dm-verity for immutable system images. Protect policy and security-service configuration with ownership/mode checks and integrity measurement. Verify at boot which controls are active and clearly report missing trust anchors or unenforced modes. A kernel option alone is not enough; these features require distribution-level key and boot integration.
 
 ### Layer 4 — Malware detection and response
-Implement scanning in a separate, unprivileged service with a narrowly scoped privileged broker only where needed. Evaluate a maintained engine such as ClamAV and authenticated, signed definition updates. Start with on-demand and scheduled scans; add real-time file-event monitoring only after race, resource, and compatibility testing. Quarantine by moving files into a root-owned, non-executable directory with restrictive permissions, safe naming, and an auditable restore flow. Do not automatically delete files by default. Scanner failure must be visible. Never execute suspect files for analysis.
+The current `mshield-av` helper delegates on-demand scanning to ClamAV `clamscan`, reports detections and failed/incomplete scans distinctly, requires ClamAV to accept a database no older than seven days, and never modifies scanned files. It does not schedule scans or enforce scan-before-execute. Next steps are signed definition-update monitoring, carefully scoped scheduled scans, and separately configured real-time monitoring after race, resource, and compatibility testing. Quarantine must use a root-owned, non-executable directory with restrictive permissions, safe naming, and an auditable restore flow. Do not automatically delete files by default. Never execute suspect files for analysis.
 
 A kernel hook must not perform slow scanning or call arbitrary userspace synchronously. If scanning-before-execution is required, use a supported architecture with a defined timeout, race-free file identity checks, and a tested recovery path; do not improvise blocking logic inside arbitrary LSM hooks.
 
@@ -76,7 +76,8 @@ Pin upstream sources and verify checksums/signatures. Generate an SBOM for shipp
 - [ ] Document policy administration and recovery from a bad policy.
 
 ### Gate C — Malware scanning
-- [ ] Package a maintained engine and define its trust/update model.
+- [x] Provide an on-demand wrapper around a maintained scanning engine.
+- [ ] Package the engine and define its trust/update model for MuliOS installations.
 - [ ] Test clean files, known test signatures such as EICAR in isolated tests, corrupt definitions, false positives, and scanner outages.
 - [ ] Test quarantine permissions, symlinks, hardlinks, rename races, disk exhaustion, and restore authorization.
 - [ ] Measure scan latency and CPU/memory impact.

@@ -12,6 +12,8 @@ The policy is compiled into the kernel as two defaults: `ptrace_scope` and `ptra
 
 MShield is not a SELinux replacement. It does not provide file labels, general file access policy, syscall filtering, network policy, or verified file integrity.
 
+The optional `mshield-av` command is a read-only front end for ClamAV on-demand scans. Malware scanning runs in userspace and is not performed by the LSM. It does not block execution or provide real-time protection. See [Antivirus integration](docs/ANTIVIRUS.md).
+
 ## Policy profiles
 
 | File | Attach scope | Read scope | Effect |
@@ -51,13 +53,16 @@ tools/mshieldctl status
 journalctl -k -b | grep -i MShield
 ```
 
-The active LSM list must contain `mshield`; compiling it alone is insufficient. If the bootloader supplies an explicit `lsm=` parameter, preserve existing entries and add `mshield`. Override compiled defaults for a single boot with `mshield.ptrace_scope=0..3` and/or `mshield.read_scope=0..3`.
+The active LSM list must contain `mshield`; compiling it alone is insufficient. For both MShield and SELinux to enforce policy, the active list must contain both names, SELinux must have a policy loaded, and `mshieldctl status` should report SELinux as enforcing. If the bootloader supplies an explicit `lsm=` parameter, preserve existing entries and add both names. Boot parameters `mshield.ptrace_scope=0..3` and `mshield.read_scope=0..3` may tighten the compiled policy; requests below a compiled scope are ignored and logged.
+
+For MShield with SELinux, both names must appear in `/sys/kernel/security/lsm`, and SELinux must load a valid enforcing policy. MShield contributes its process-access restrictions; SELinux supplies the broader mandatory access-control policy. Neither being compiled into the kernel proves runtime enforcement.
 
 ## Documentation
 
 - [Threat model](docs/THREAT_MODEL.md)
 - [Policy reference](docs/POLICY.md)
 - [Kernel integration](docs/KERNEL_INTEGRATION.md)
+- [Antivirus integration](docs/ANTIVIRUS.md)
 - [Testing guide](docs/TESTING.md)
 - [Security reporting](SECURITY.md)
 

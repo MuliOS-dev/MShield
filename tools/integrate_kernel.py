@@ -153,6 +153,8 @@ def configure(config_path: Path) -> None:
         "CONFIG_SECURITY",
         "CONFIG_SECURITY_SELINUX",
         "CONFIG_SECURITY_MSHIELD",
+        "CONFIG_SECURITY_MSHIELD_PLUS",
+        "CONFIG_MULIOS_PRV",
         "CONFIG_LSM",
     ):
         if len(config_matches(lines, name)) > 1:
@@ -161,6 +163,14 @@ def configure(config_path: Path) -> None:
     security = config_matches(lines, "CONFIG_SECURITY")
     if not security or lines[security[0]] != "CONFIG_SECURITY=y":
         raise IntegrationError("MShield requires CONFIG_SECURITY=y")
+
+    plus = config_matches(lines, "CONFIG_SECURITY_MSHIELD_PLUS")
+    if plus and lines[plus[0]] == "CONFIG_SECURITY_MSHIELD_PLUS=y":
+        prv = config_matches(lines, "CONFIG_MULIOS_PRV")
+        if not prv or lines[prv[0]] != "CONFIG_MULIOS_PRV=y":
+            raise IntegrationError(
+                "MShield+ requires CONFIG_MULIOS_PRV=y; it is exclusive to PRV"
+            )
 
     lsm_matches = config_matches(lines, "CONFIG_LSM")
     if not lsm_matches:

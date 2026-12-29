@@ -15,7 +15,7 @@ class PolicyParserTests(unittest.TestCase):
     def test_default_policy(self):
         self.assertEqual(
             parse_policy(Path(__file__).parents[1] / "policies/default.conf"),
-            {"ptrace_scope": 1, "ptrace_read_scope": 0},
+            {"ptrace_scope": 1, "ptrace_read_scope": 1},
         )
 
     def test_all_shipped_policies(self):

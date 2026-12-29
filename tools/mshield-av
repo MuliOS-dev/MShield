@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Small, read-only ClamAV front end for MShield on-demand scans."""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+def find_scanner() -> str | None:
+    return shutil.which("clamscan")
+
+
+def status() -> int:
+    scanner = find_scanner()
+    if scanner is None:
+        print("ClamAV scanner: unavailable (install the clamav package)")
+        return 1
+
+    try:
+        result = subprocess.run(
+            [scanner, "--version"], check=False, capture_output=True, text=True
+        )
+    except OSError as exc:
+        print(f"ClamAV scanner: unable to start ({exc})")
+        return 1
+    if result.returncode != 0:
+        print("ClamAV scanner: installed but unable to report its version")
+        if result.stderr:
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return 1
+
+    print(f"ClamAV scanner: {result.stdout.strip()}")
+    print("Signature database freshness is not checked by this command.")
+    print("Run `mshield-av scan PATH...` to scan with the installed database.")
+    return 0
+
+
+def scan(paths: list[Path]) -> int:
+    scanner = find_scanner()
+    if scanner is None:
+        print("mshield-av: clamscan not found; install the clamav package", file=sys.stderr)
+        return 2
+
+    # Absolute paths avoid option injection even for names beginning with '-'.
+    # abspath normalizes path syntax without resolving symlinks before ClamAV
+    # applies its no-follow options.
+    scan_paths = [os.path.abspath(os.fspath(path)) for path in paths]
+    command = [
+        scanner,
+        "--recursive",
+        "--infected",
+        "--cross-fs=no",
+        "--follow-dir-symlinks=0",
+        "--follow-file-symlinks=0",
+        "--fail-if-cvd-older-than=7",
+        "--alert-exceeds-max=yes",
+        *scan_paths,
+    ]
+
+    try:
+        result = subprocess.run(command, check=False)
+    except OSError as exc:
+        print(f"mshield-av: could not start ClamAV: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("mshield-av: scan interrupted; result is incomplete", file=sys.stderr)
+        return 130
+
+    if result.returncode == 0:
+        print("ClamAV reported no detections. This is not proof that files are safe.")
+    elif result.returncode == 1:
+        print(
+            "ClamAV reported malware or a scan-limit alert; review the paths above.",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"ClamAV scan failed or was incomplete (exit {result.returncode}).",
+            file=sys.stderr,
+        )
+        return 2
+    return result.returncode
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("status", help="show scanner availability, not signature freshness")
+    scan_parser = subparsers.add_parser("scan", help="scan files or directories recursively")
+    scan_parser.add_argument("paths", nargs="+", type=Path)
+    args = parser.parse_args(argv)
+
+    if args.command == "status":
+        return status()
+    return scan(args.paths)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -18,7 +18,7 @@ MShield aims to reduce unauthorized inspection or manipulation of one process by
 - The booted image is the reviewed image.
 - `mshield` appears in the active LSM list; compiling it alone is insufficient.
 - Linux DAC, capabilities, namespaces and other active LSMs continue to apply.
-- Bootloader access is controlled. Anyone able to change the kernel command line may override `mshield.ptrace_scope`, `mshield.read_scope`, or boot another kernel unless boot integrity is enforced.
+- Bootloader access is controlled. MShield ignores boot-time scope requests below the compiled policy floor, but someone able to change `lsm=` can omit MShield, or boot another kernel, unless boot integrity is enforced.
 
 ## Enforced policy
 
@@ -36,6 +36,8 @@ The read setting only covers interfaces that reach the `ptrace_access_check` LSM
 ## Out of scope
 
 This version does not prevent kernel exploitation, malicious kernel modules, physical or DMA attacks, access through interfaces outside the hooks, privileged control of the running kernel, booting another kernel, general file/network/syscall abuse, or tampering with unprotected boot configuration. It adds no policy to file opens, executable loading, sockets, mounts, BPF, or module loading.
+
+The optional `mshield-av` helper delegates on-demand scanning to ClamAV. It is not an LSM hook, does not block execution or file access, and cannot guarantee detection. A clean result only means the selected scanner and database reported no detection for the inspected paths.
 
 ## Limitations
 

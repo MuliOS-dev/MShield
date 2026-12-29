@@ -18,6 +18,8 @@ Use a dedicated Linux 7.2.x source tree with the same patchset and configuration
 
 Test in a disposable VM. Results depend on Yama, capabilities, namespaces, standard ptrace checks and which interfaces call the relevant ptrace access mode.
 
+The compiled policy is a minimum scope. Boot parameters can raise it but cannot lower it. Build the requested scope into the test kernel's policy to exercise lower values; in particular, use `development.conf` to test scope 0 rather than trying to lower a stricter kernel at boot.
+
 | Setting | Test | Expected MShield decision |
 | --- | --- | --- |
 | `ptrace_scope=0` | Otherwise-permitted unrelated attach | No additional MShield denial |

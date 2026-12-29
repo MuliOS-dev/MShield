@@ -30,6 +30,8 @@ For `ptrace_scope`, scope 1 allows `PTRACE_TRACEME` because the requested tracer
 - `policies/development.conf`: no additional restriction.
 - `policies/hardened.conf`: descendant-or-capability restrictions for attach and read checks. May break process monitors and applications that inspect unrelated processes.
 
+MuliOS's kernel package builds use the default policy for Generic, Game, Code, AI, Study, and Server. The Privacy profile uses `hardened.conf`, which enables scope 1 for read-mode checks as well as attach. This limits cross-process inspection while allowing descendants and callers with target-namespace `CAP_SYS_PTRACE`; test monitoring and desktop workflows before deploying that profile.
+
 ## Commands
 
 ```bash
@@ -40,4 +42,4 @@ python3 tools/mshield_policy.py read-scope policies/restricted.conf
 python3 tools/mshield_policy.py list
 ```
 
-The build compiles the selected policy as the default. Boot-time parameters can override both values independently: `mshield.ptrace_scope=0..3` and `mshield.read_scope=0..3`. Start with the default profile, and test all target workloads in a VM before enabling stricter read scopes. The build does not alter the bootloader.
+The build compiles the selected policy as the minimum scope. Boot-time parameters `mshield.ptrace_scope=0..3` and `mshield.read_scope=0..3` can raise that scope for one boot. Requests below the compiled value are ignored and logged, so boot arguments cannot weaken the selected policy. Use a separately built development policy when reduced protection is required. The build does not alter the bootloader.

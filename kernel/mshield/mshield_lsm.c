@@ -27,10 +27,21 @@
 #define MSHIELD_SCOPE_CAPABILITY   2
 #define MSHIELD_SCOPE_DENY_ALL     3
 
-static int mshield_ptrace_scope = MSHIELD_DEFAULT_PTRACE_SCOPE;
-static int mshield_read_scope = MSHIELD_DEFAULT_READ_SCOPE;
+#ifdef CONFIG_SECURITY_MSHIELD_PLUS
+#define MSHIELD_PLUS_SCOPE_FLOOR 2
+#define MSHIELD_INITIAL_SCOPE(value) \
+	((value) < MSHIELD_PLUS_SCOPE_FLOOR ? MSHIELD_PLUS_SCOPE_FLOOR : (value))
+#else
+#define MSHIELD_PLUS_SCOPE_FLOOR 0
+#define MSHIELD_INITIAL_SCOPE(value) (value)
+#endif
 
-static int __init mshield_parse_scope(char *value, int *scope,
+static int mshield_ptrace_scope =
+	MSHIELD_INITIAL_SCOPE(MSHIELD_DEFAULT_PTRACE_SCOPE);
+static int mshield_read_scope =
+	MSHIELD_INITIAL_SCOPE(MSHIELD_DEFAULT_READ_SCOPE);
+
+static int __init mshield_parse_scope(char *value, int *scope, int minimum,
                                       const char *parameter)
 {
         int parsed;
@@ -41,6 +52,13 @@ static int __init mshield_parse_scope(char *value, int *scope,
                 return 0;
         }
 
+        minimum = max(minimum, MSHIELD_PLUS_SCOPE_FLOOR);
+        if (parsed < minimum) {
+                pr_warn("MShield: ignoring %s=%d below compiled policy floor %d\n",
+                        parameter, parsed, minimum);
+                return 0;
+        }
+
         WRITE_ONCE(*scope, parsed);
         return 0;
 }
@@ -48,13 +66,15 @@ static int __init mshield_parse_scope(char *value, int *scope,
 static int __init mshield_parse_ptrace_scope(char *value)
 {
         return mshield_parse_scope(value, &mshield_ptrace_scope,
+                                   MSHIELD_DEFAULT_PTRACE_SCOPE,
                                    "ptrace_scope");
 }
 early_param("mshield.ptrace_scope", mshield_parse_ptrace_scope);
 
 static int __init mshield_parse_read_scope(char *value)
 {
-        return mshield_parse_scope(value, &mshield_read_scope, "read_scope");
+        return mshield_parse_scope(value, &mshield_read_scope,
+                                   MSHIELD_DEFAULT_READ_SCOPE, "read_scope");
 }
 early_param("mshield.read_scope", mshield_parse_read_scope);
 
@@ -192,7 +212,12 @@ static int __init mshield_init(void)
 {
         security_add_hooks(mshield_hooks, ARRAY_SIZE(mshield_hooks),
                            &mshield_lsmid);
-        pr_info("MShield: initialized; ptrace_scope=%d read_scope=%d\n",
+	#ifdef CONFIG_SECURITY_MSHIELD_PLUS
+	pr_info("MShield: initialized in MShield+ mode; minimum scopes are 2\n");
+	#else
+	pr_info("MShield: initialized in standard mode\n");
+	#endif
+	pr_info("MShield: effective ptrace_scope=%d read_scope=%d\n",
                 READ_ONCE(mshield_ptrace_scope),
                 READ_ONCE(mshield_read_scope));
         return 0;

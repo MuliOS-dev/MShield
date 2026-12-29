@@ -26,6 +26,25 @@ def status() -> int:
     print("MShield LSM: " + ("active" if enabled else "NOT active"))
     print("Active LSMs: " + ", ".join(active))
 
+    if "selinux" not in active:
+        print("SELinux LSM: inactive")
+    else:
+        selinux_enforce = Path("/sys/fs/selinux/enforce")
+        selinux_policy = Path("/sys/fs/selinux/policy")
+        try:
+            enforcing = selinux_enforce.read_text(encoding="ascii").strip()
+        except OSError:
+            print("SELinux LSM: active; SELinux filesystem unavailable")
+        else:
+            if not selinux_policy.is_file():
+                print("SELinux LSM: active; no policy loaded")
+            elif enforcing == "1":
+                print("SELinux LSM: active and enforcing")
+            elif enforcing == "0":
+                print("SELinux LSM: active but permissive")
+            else:
+                print("SELinux LSM: active; enforcement state unknown")
+
     try:
         cmdline = Path("/proc/cmdline").read_text(encoding="utf-8")
     except OSError as exc:
@@ -36,12 +55,27 @@ def status() -> int:
         ("mshield.ptrace_scope", "ptrace_scope"),
         ("mshield.read_scope", "ptrace_read_scope"),
     ):
-        match = re.search(rf"(?:^|\s){re.escape(parameter)}=(\d+)(?:\s|$)", cmdline)
-        if match and int(match.group(1)) in SCOPE_NAMES:
-            scope = int(match.group(1))
-            print(f"Boot override: {label}={scope} ({SCOPE_NAMES[scope]})")
+        # Show the last valid request; the kernel may ignore it when it is
+        # below the compiled policy floor.
+        raw_values = re.findall(
+            rf"(?:^|\s){re.escape(parameter)}=([^\s]+)", cmdline
+        )
+        scope = None
+        for raw in reversed(raw_values):
+            try:
+                parsed = int(raw, 0)
+            except ValueError:
+                try:
+                    parsed = int(raw, 10)
+                except ValueError:
+                    continue
+            if parsed in SCOPE_NAMES:
+                scope = parsed
+                break
+        if scope is not None:
+            print(f"Boot request: {label}={scope} ({SCOPE_NAMES[scope]})")
         else:
-            print(f"Boot override: {label}=none (compiled default appears in kernel log)")
+            print(f"Boot request: {label}=none (effective value appears in kernel log)")
 
     print("Kernel log: journalctl -k -b | grep -i MShield")
     return 0 if enabled else 1

@@ -12,3 +12,18 @@ config SECURITY_MSHIELD
 	  Restrictive read scopes may break process monitors and procfs consumers.
 	  Test in a disposable virtual machine before using systems with important
 	  data. If unsure, say N.
+
+config SECURITY_MSHIELD_PLUS
+	bool "MShield+ strict privacy policy"
+	depends on SECURITY_MSHIELD && MULIOS_PRV
+	default n
+	help
+	  Enable the stricter MShield+ policy for the MuliOS Privacy edition.
+	  MShield+ raises the minimum ptrace attach and process-read scopes to
+	  capability-only (scope 2). Boot parameters may make these checks even
+	  stricter, but cannot lower that floor. This option is unavailable unless
+	  both standard MShield and the MuliOS Privacy edition are enabled.
+
+	  MShield+ does not itself provide a broad file MAC policy or guarantee
+	  antivirus protection. It complements the other configured Linux LSMs.
+	  If unsure, say N.
